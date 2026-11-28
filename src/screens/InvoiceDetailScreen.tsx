@@ -180,8 +180,9 @@ export default function InvoiceDetailScreen() {
       if (newStatus === 'sent' && !initialInvoice.sentDate) {
         updateData.sentDate = new Date().toISOString();
       }
-      if (newStatus === 'paid' && !initialInvoice.paidDate) {
-        updateData.paidDate = new Date().toISOString();
+      if (newStatus === 'paid') {
+        updateData.amountPaid = initialInvoice.total;
+        if (!initialInvoice.paidDate) updateData.paidDate = new Date().toISOString();
       }
       
       await updateDoc(invoiceRef, updateData);
@@ -205,6 +206,7 @@ export default function InvoiceDetailScreen() {
 
   // Record additional confirmed customer payment, never a negative balance.
   const handleRecordPayment = async () => {
+    if (isUpdating) return;
     const amount = Number(paymentAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       Alert.alert('Invalid Payment', 'Enter the amount actually received.');
