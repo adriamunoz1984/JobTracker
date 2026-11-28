@@ -187,8 +187,15 @@ export default function InvoiceDetailScreen() {
       
       await updateDoc(invoiceRef, updateData);
       
-      Alert.alert('Success', `Invoice marked as ${newStatus}`);
-      navigation.goBack();
+      if (newStatus === 'paid') {
+        Alert.alert('Invoice Paid', 'Create a receipt for your customer?', [
+          { text: 'Later', onPress: () => navigation.goBack() },
+          { text: 'Create Receipt', onPress: () => handleCreateReceipt() },
+        ]);
+      } else {
+        Alert.alert('Success', `Invoice marked as ${newStatus}`);
+        navigation.goBack();
+      }
     } catch (error) {
       console.error('Error updating status:', error);
       Alert.alert('Error', 'Failed to update invoice status');
