@@ -69,7 +69,7 @@ async function invoiceSharing() {
 
 async function newInvoiceSharing() {
   const alerts = [], writes = [], shares = [], updates = [];
-  const screen = loadScreen('src/screens/InvoiceScreen.tsx', 'handleGenerateInvoice, setClientName', {
+  const screen = loadScreen('src/screens/InvoiceScreen.tsx', 'handleGenerateInvoice, setClientName, addLineItem, updateLineItem', {
     'react-native': { Alert: { alert: (...args) => alerts.push(args) } },
     '../context/AuthContext': { useAuth: () => ({ user: { uid: 'u' } }) },
     'date-fns': { format: () => '2026-10-23', addDays: () => new Date() },
@@ -85,6 +85,8 @@ async function newInvoiceSharing() {
     'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async uri => shares.push(uri) },
   });
   screen.render().setClientName('Customer');
+  screen.render().addLineItem();
+  screen.render().updateLineItem(0, 'rate', '100');
   await screen.render().handleGenerateInvoice();
   assert.equal(writes.length, 1); assert.equal(writes[0].status, 'draft');
   assert.equal(alerts.length, 1);
