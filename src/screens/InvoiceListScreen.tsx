@@ -65,6 +65,7 @@ export default function InvoiceListScreen() {
     switch (status) {
       case 'paid': return Colors.success;
       case 'sent': return Colors.info;
+      case 'partial': return Colors.info;
       case 'overdue': return Colors.error;
       default: return Colors.textSecondary;
     }
