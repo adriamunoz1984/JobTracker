@@ -83,7 +83,7 @@ export default function InvoiceListScreen() {
         <Card.Content>
           <View style={styles.invoiceHeader}>
             <View>
-              <Text style={styles.invoiceNumber}>{item.invoiceNumber}</Text>
+              <Text style={styles.invoiceNumber}>{item.documentType === 'receipt' ? 'Receipt' : 'Invoice'} {item.invoiceNumber}</Text>
               <Text style={styles.clientName}>{item.clientName}</Text>
             </View>
             <View style={styles.amountContainer}>
@@ -106,8 +106,8 @@ export default function InvoiceListScreen() {
               <Text style={styles.value}>{format(parseISO(item.date), 'MMM d, yyyy')}</Text>
             </View>
             <View style={styles.detailRow}>
-              <Text style={styles.label}>Due:</Text>
-              <Text style={styles.value}>{format(parseISO(item.dueDate), 'MMM d, yyyy')}</Text>
+              <Text style={styles.label}>{item.documentType === 'receipt' ? 'Paid On:' : 'Due:'}</Text>
+              <Text style={styles.value}>{format(parseISO(item.documentType === 'receipt' ? item.paymentDate || item.paidDate?.slice(0, 10) || item.date : item.dueDate), 'MMM d, yyyy')}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.label}>Jobs:</Text>
