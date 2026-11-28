@@ -23,7 +23,6 @@ import {
   getFirestore,
   addDoc,
   collection,
-  getDoc,
   runTransaction,
 } from 'firebase/firestore';
 import * as Print from 'expo-print';
