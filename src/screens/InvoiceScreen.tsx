@@ -170,7 +170,7 @@ export default function InvoiceScreen() {
   const calculateDiscount = () => {
     const base = Math.max(0, chargeSubtotal());
     const value = Math.max(0, Number(discountValue) || 0);
-    return Math.min(base, discountType === 'percent' ? base * Math.min(value, 100) / 100 : value);
+    return Math.round(Math.min(base, discountType === 'percent' ? base * Math.min(value, 100) / 100 : value) * 100) / 100;
   };
   const calculateSubtotal = () => Math.max(0, chargeSubtotal() - calculateDiscount());
   const getDocumentLineItems = (): InvoiceLineItem[] => {
