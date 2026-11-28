@@ -305,14 +305,15 @@ export default function InvoiceScreen() {
       }
       const invoiceNumber = await generateInvoiceNumber();
       // The issuing business is the owner, not the employee operating the pump.
-      const issuerUid = jobs[0]?.ownerId || (user as any)?.ownerId || user!.uid;
-      const issuerDoc = await getDoc(doc(db, 'users', issuerUid));
-      const issuer = issuerDoc.exists() ? issuerDoc.data() : {};
-      const profile = issuer.pumpFinderProfile || {};
-      const issuerName = issuer.businessName || profile.businessName || 'Concrete Pumping';
-      const issuerEmail = issuer.businessEmail || profile.email || '';
-      const issuerPhone = issuer.businessPhone || profile.phone || '';
-      const issuerAddress = issuer.businessAddress || profile.address || '';
+      const issuerUid = jobs[0]?.jobType === 'personal' ? user!.uid : (jobs[0]?.ownerId || user?.ownerId || user!.uid);
+      // Billing identity is a dedicated owner-controlled document, readable by active staff.
+      const billingDoc = await getDoc(doc(db, 'users', issuerUid, 'billingProfile', 'data'));
+      const billing = billingDoc.exists() ? billingDoc.data() : {};
+      const issuerName = billing.name || (issuerUid === user!.uid ? user?.businessName : '') || 'Concrete Pumping';
+      const issuerEmail = billing.email || '';
+      const issuerPhone = billing.phone || '';
+      const issuerAddress = billing.address || '';
+      const issuerLogoUrl = billing.logoUrl || '';
 
       const jobReferences = jobs
         .filter(job => job.jobNumber || job.poNumber)
@@ -342,6 +343,7 @@ export default function InvoiceScreen() {
         issuerEmail,
         issuerPhone,
         issuerAddress,
+        issuerLogoUrl,
         jobAddress,
         rmc,
         dueTime,
