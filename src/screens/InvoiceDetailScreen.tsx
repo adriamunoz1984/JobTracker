@@ -210,7 +210,7 @@ export default function InvoiceDetailScreen() {
       Alert.alert('Invalid Payment', 'Enter the amount actually received.');
       return;
     }
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) {
       Alert.alert('Invalid Date', 'Enter the payment date as YYYY-MM-DD.');
       return;
     }
