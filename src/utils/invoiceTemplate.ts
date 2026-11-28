@@ -95,7 +95,7 @@ export const buildConcretePumpInvoiceHtml = (
     '</style></head><body>' +
     '<div class="sheet">' +
     '<div class="top">' +
-      '<div><div class="company">' + esc(issuerName) + '</div>' +
+      '<div>' + (hasValue(invoice.issuerLogoUrl) && /^https:\/\//i.test(invoice.issuerLogoUrl!) ? '<img src="' + esc(invoice.issuerLogoUrl) + '" alt="Company logo" style="max-height:65px;max-width:150px;object-fit:contain;display:block;margin-bottom:6px;" />' : '') + '<div class="company">' + esc(issuerName) + '</div>' +
       (hasValue(issuerEmail) ? '<div class="company-sub">' + esc(issuerEmail) + '</div>' : '') +
       (hasValue(invoice.issuerPhone) ? '<div class="company-sub">' + esc(invoice.issuerPhone) + '</div>' : '') +
       (hasValue(invoice.issuerAddress) ? '<div class="company-sub">' + esc(invoice.issuerAddress) + '</div>' : '') + '</div>' +
