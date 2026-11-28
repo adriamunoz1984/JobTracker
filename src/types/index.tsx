@@ -165,6 +165,13 @@ export interface Invoice {
   invoiceNumber: string;
   date: string;
   dueDate: string;
+  documentType?: 'invoice' | 'receipt';
+  paymentDate?: string; // YYYY-MM-DD, editable on receipts
+  paymentMethod?: string;
+  amountPaid?: number;
+  issuerPhone?: string;
+  issuerAddress?: string;
+  issuerLogoUrl?: string;
   clientId?: string;
   clientName: string;
   clientEmail?: string;
