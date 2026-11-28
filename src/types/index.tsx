@@ -170,6 +170,7 @@ export interface Invoice {
   paymentDate?: string; // YYYY-MM-DD, editable on receipts
   paymentMethod?: string;
   amountPaid?: number;
+  payments?: Array<{ amount: number; date: string; method?: string }>;
   issuerPhone?: string;
   issuerAddress?: string;
   issuerLogoUrl?: string;
@@ -184,7 +185,7 @@ export interface Invoice {
   tax?: number;
   taxRate?: number;
   total: number;
-  status: 'draft' | 'sent' | 'paid' | 'overdue';
+  status: 'draft' | 'sent' | 'partial' | 'paid' | 'overdue';
   sentDate?: string;
   paidDate?: string;
   notes?: string;
