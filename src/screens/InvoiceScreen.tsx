@@ -288,7 +288,7 @@ export default function InvoiceScreen() {
       );
 
     const { uri } = await Print.printToFileAsync({ html: htmlContent });
-    return nameExportedPdf(uri, `Invoice-${invoice.invoiceNumber || 'Draft'}`);
+    return nameExportedPdf(uri, `${invoice.documentType === 'receipt' ? 'Receipt' : 'Invoice'}-${invoice.invoiceNumber || 'Draft'}`);
   };
 
   const handleGenerateInvoice = async () => {
@@ -303,7 +303,12 @@ export default function InvoiceScreen() {
         Alert.alert('Invalid Date', 'Enter the payment date as YYYY-MM-DD.');
         return;
       }
-      const invoiceNumber = await generateInvoiceNumber();
+      if (calculateTotal() <= 0) {
+        Alert.alert('No Charges', 'Add at least one billable charge before creating a document.');
+        return;
+      }
+      const counterNumber = await generateInvoiceNumber();
+      const invoiceNumber = documentType === 'receipt' ? counterNumber.replace(/^INV-/, 'RCPT-') : counterNumber;
       // The issuing business is the owner, not the employee operating the pump.
       const issuerUid = jobs[0]?.jobType === 'personal' ? user!.uid : (jobs[0]?.ownerId || user?.ownerId || user!.uid);
       // Billing identity is a dedicated owner-controlled document, readable by active staff.
@@ -394,7 +399,7 @@ export default function InvoiceScreen() {
               if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync(pdfUri, {
                   mimeType: 'application/pdf',
-                  dialogTitle: 'Invoice ' + invoiceNumber,
+                  dialogTitle: (documentType === 'receipt' ? 'Receipt ' : 'Invoice ') + invoiceNumber,
                   UTI: 'com.adobe.pdf',
                 });
 
