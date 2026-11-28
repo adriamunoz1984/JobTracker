@@ -308,7 +308,7 @@ export default function InvoiceScreen() {
       const issuerUid = jobs[0]?.jobType === 'personal' ? user!.uid : (jobs[0]?.ownerId || user?.ownerId || user!.uid);
       // Billing identity is a dedicated owner-controlled document, readable by active staff.
       const billingDoc = await getDoc(doc(db, 'users', issuerUid, 'billingProfile', 'data'));
-      const billing = billingDoc.exists() ? billingDoc.data() : {};
+      const billing: Record<string, any> = billingDoc.exists() ? billingDoc.data() : {};
       const issuerName = billing.name || (issuerUid === user!.uid ? user?.businessName : '') || 'Concrete Pumping';
       const issuerEmail = billing.email || '';
       const issuerPhone = billing.phone || '';
