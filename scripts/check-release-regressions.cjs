@@ -51,6 +51,7 @@ async function invoiceSharing() {
   const screen = loadScreen('src/screens/InvoiceDetailScreen.tsx', 'handleViewPDF, handleSend, updateStatus', {
     'react-native': { Alert: { alert: (...args) => alerts.push(args) } },
     '../context/AuthContext': { useAuth: () => ({ user: { displayName: 'Pumps' } }) },
+    'date-fns': { format: () => '2026-11-29' },
     'firebase/firestore': { getFirestore() {}, doc() {}, updateDoc: async (_ref, data) => updates.push(data) },
     '../utils/exportFileName': { nameExportedPdf: async (uri) => uri },
     'expo-print': { printToFileAsync: async () => ({ uri: 'file:///invoice.pdf', numberOfPages: 1 }) },
