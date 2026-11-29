@@ -10,7 +10,7 @@ function loadScreen(file, exposed, modules = {}, props = {}) {
   let states = [], cursor = 0;
   const effects = [];
   const react = {
-    useState(initial) { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], v => { states[i] = v; }]; },
+    useState(initial) { const i = cursor++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }]; },
     useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; },
     useEffect(fn) { effects.push(fn); },
   };
