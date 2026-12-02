@@ -27,6 +27,7 @@ import { createStackNavigator } from '@react-navigation/stack';
 import MainNavigator from './src/navigation/MainNavigator';
 import ProfileScreen from './src/screens/ProfileScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import BillingProfileScreen from './src/screens/BillingProfileScreen';
 import NotificationSettingsScreen from './src/screens/NotificationSettingsScreen';
 import AppearanceSettingsScreen from './src/screens/AppearanceSettingsScreen';
 import PaymentSettingsScreen from './src/screens/PaymentSettingsScreen';
@@ -178,6 +179,8 @@ function AppNavigatorWithFAB({ user }: { user: any }) {
               component={SettingsScreen}
               options={{ headerShown: true, title: 'Settings' }}
             />
+            <Stack.Screen name="BillingProfile" component={BillingProfileScreen}
+              options={{ headerShown: true, title: 'Company billing profile' }} />
             <Stack.Screen
               name="NotificationSettings"
               component={NotificationSettingsScreen}

@@ -10,7 +10,7 @@ function loadScreen(file, exposed, modules = {}, props = {}) {
   let states = [], cursor = 0;
   const effects = [];
   const react = {
-    useState(initial) { const i = cursor++; if (!(i in states)) states[i] = initial; return [states[i], v => { states[i] = v; }]; },
+    useState(initial) { const i = cursor++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }]; },
     useRef(value) { const i = cursor++; if (!(i in states)) states[i] = { current: value }; return states[i]; },
     useEffect(fn) { effects.push(fn); },
   };
@@ -51,6 +51,7 @@ async function invoiceSharing() {
   const screen = loadScreen('src/screens/InvoiceDetailScreen.tsx', 'handleViewPDF, handleSend, updateStatus', {
     'react-native': { Alert: { alert: (...args) => alerts.push(args) } },
     '../context/AuthContext': { useAuth: () => ({ user: { displayName: 'Pumps' } }) },
+    'date-fns': { format: () => '2026-11-29' },
     'firebase/firestore': { getFirestore() {}, doc() {}, updateDoc: async (_ref, data) => updates.push(data) },
     '../utils/exportFileName': { nameExportedPdf: async (uri) => uri },
     'expo-print': { printToFileAsync: async () => ({ uri: 'file:///invoice.pdf', numberOfPages: 1 }) },
@@ -69,12 +70,12 @@ async function invoiceSharing() {
 
 async function newInvoiceSharing() {
   const alerts = [], writes = [], shares = [], updates = [];
-  const screen = loadScreen('src/screens/InvoiceScreen.tsx', 'handleGenerateInvoice, setClientName', {
+  const screen = loadScreen('src/screens/InvoiceScreen.tsx', 'handleGenerateInvoice, setClientName, addLineItem, updateLineItem', {
     'react-native': { Alert: { alert: (...args) => alerts.push(args) } },
     '../context/AuthContext': { useAuth: () => ({ user: { uid: 'u' } }) },
     'date-fns': { format: () => '2026-10-23', addDays: () => new Date() },
     'firebase/firestore': {
-      doc() {}, collection() {}, getDoc: async () => ({ exists: () => true }),
+      doc() {}, collection() {}, getDoc: async () => ({ exists: () => true, data: () => ({ name: 'Pumps' }) }),
       runTransaction: async () => 1,
       addDoc: async (_ref, invoice) => { writes.push(invoice); return { id: 'new-invoice' }; },
       updateDoc: async (_ref, data) => updates.push(data),
@@ -85,6 +86,8 @@ async function newInvoiceSharing() {
     'expo-sharing': { isAvailableAsync: async () => true, shareAsync: async uri => shares.push(uri) },
   });
   screen.render().setClientName('Customer');
+  screen.render().addLineItem();
+  screen.render().updateLineItem(0, 'rate', '100');
   await screen.render().handleGenerateInvoice();
   assert.equal(writes.length, 1); assert.equal(writes[0].status, 'draft');
   assert.equal(alerts.length, 1);
@@ -222,8 +225,41 @@ function reportBuilderRegression() {
   assert.equal(reportRows(ownerJobs,start,end,{...ownerOptions,breakdown:'payment'},true,50)[0].amount,1100);
 }
 
+
+function invoiceDocumentRegression() {
+  const source = fs.readFileSync(path.join(root, 'src/utils/invoiceTemplate.ts'), 'utf8');
+  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const context = { exports: {}, require: () => ({}) };
+  vm.createContext(context);
+  vm.runInContext(output, context);
+  const render = context.exports.buildConcretePumpInvoiceHtml;
+  const common = {
+    invoiceNumber: 'INV-2026-001', date: '2026-11-28', dueDate: '2026-12-28',
+    clientName: 'Customer', issuerName: 'My Pump Company', issuerEmail: 'office@example.com',
+    issuerPhone: '(555) 111-2222', issuerAddress: 'Main Street',
+    lineItems: [
+      { id: 'a', description: 'Setup', quantity: 1, rate: 250, amount: 250 },
+      { id: 'b', description: 'Not billed', quantity: 0, rate: 0, amount: 0 },
+      { id: 'c', description: 'Courtesy discount', quantity: 1, rate: -50, amount: -50 },
+    ],
+    subtotal: 200, total: 200,
+  };
+  const invoice = render(common);
+  assert.ok(invoice.includes('Due Date'), 'unpaid invoices retain due date');
+  assert.ok(!invoice.includes('Not billed'), 'zero charge rows hidden');
+  assert.ok(invoice.includes('Courtesy discount'), 'discount is visible');
+  assert.ok(invoice.includes('My Pump Company'), 'company branding is used');
+  assert.ok(invoice.includes('Main Street'), 'company address is displayed');
+  const receipt = render({ ...common, documentType: 'receipt', paymentDate: '2026-11-28', paymentMethod: 'Check', amountPaid: 200 });
+  assert.ok(receipt.includes('RECEIPT - PAID'), 'receipt clearly says paid');
+  assert.ok(receipt.includes('Paid On'), 'receipt has payment date');
+  assert.ok(receipt.includes('Payment Method'), 'receipt has payment method');
+  assert.ok(!receipt.includes('Due Date'), 'receipt hides the due date');
+  assert.ok(!receipt.includes('Not billed'), 'receipt hides unbilled charges');
+}
+
 (async () => {
-  await registration(); await invoiceSharing(); await newInvoiceSharing(); await savedJobInvoiceNavigation(); dragButton(); reportBuilderRegression();
+  await registration(); await invoiceSharing(); await newInvoiceSharing(); await savedJobInvoiceNavigation(); dragButton(); reportBuilderRegression(); invoiceDocumentRegression();
   console.log('PASS: save once before invoice creation, return Home without saved form, registration, cancelled sharing, explicit Sent update, PDF URI, drag and cleanup, grouped earnings and report filters.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 

@@ -20,7 +20,10 @@ import {
   doc, 
   updateDoc, 
   deleteDoc,
-  getFirestore 
+  getFirestore,
+  addDoc,
+  collection,
+  runTransaction,
 } from 'firebase/firestore';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -50,6 +53,10 @@ export default function InvoiceDetailScreen() {
   const [clientPhone, setClientPhone] = useState(initialInvoice.clientPhone || '');
   const [clientAddress, setClientAddress] = useState(initialInvoice.clientAddress || '');
   const [dueDate, setDueDate] = useState(initialInvoice.dueDate);
+  const [paymentDate, setPaymentDate] = useState(initialInvoice.paymentDate || initialInvoice.paidDate?.slice(0, 10) || format(new Date(), 'yyyy-MM-dd'));
+  const [paymentMethod, setPaymentMethod] = useState(initialInvoice.paymentMethod || '');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const isReceipt = initialInvoice.documentType === 'receipt';
   const [terms, setTerms] = useState(initialInvoice.terms || '');
   const [notes, setNotes] = useState(initialInvoice.notes || '');
   const [lineItems, setLineItems] = useState<InvoiceLineItem[]>(initialInvoice.lineItems);
@@ -58,6 +65,7 @@ export default function InvoiceDetailScreen() {
     switch (status) {
       case 'paid': return Colors.success;
       case 'sent': return Colors.info;
+      case 'partial': return Colors.info;
       case 'overdue': return Colors.error;
       default: return Colors.textSecondary;
     }
@@ -81,6 +89,7 @@ export default function InvoiceDetailScreen() {
       clientPhone: clientPhone.trim() || undefined,
       clientAddress: clientAddress.trim() || undefined,
       dueDate,
+      ...(isReceipt ? { paymentDate, paidDate: paymentDate, paymentMethod, amountPaid: total } : {}),
       terms: terms.trim() || undefined,
       notes: notes.trim() || undefined,
       lineItems,
@@ -109,6 +118,7 @@ export default function InvoiceDetailScreen() {
         clientPhone: editedInvoice.clientPhone || '',
         clientAddress: editedInvoice.clientAddress || '',
         dueDate: editedInvoice.dueDate,
+        ...(isReceipt ? { paymentDate, paidDate: paymentDate, paymentMethod, amountPaid: editedInvoice.total } : {}),
         terms: editedInvoice.terms || '',
         notes: editedInvoice.notes || '',
         lineItems: editedInvoice.lineItems,
@@ -136,6 +146,8 @@ export default function InvoiceDetailScreen() {
     setClientPhone(initialInvoice.clientPhone || '');
     setClientAddress(initialInvoice.clientAddress || '');
     setDueDate(initialInvoice.dueDate);
+    setPaymentDate(initialInvoice.paymentDate || initialInvoice.paidDate?.slice(0, 10) || format(new Date(), 'yyyy-MM-dd'));
+    setPaymentMethod(initialInvoice.paymentMethod || '');
     setTerms(initialInvoice.terms || '');
     setNotes(initialInvoice.notes || '');
     setLineItems(initialInvoice.lineItems);
@@ -168,17 +180,124 @@ export default function InvoiceDetailScreen() {
       if (newStatus === 'sent' && !initialInvoice.sentDate) {
         updateData.sentDate = new Date().toISOString();
       }
-      if (newStatus === 'paid' && !initialInvoice.paidDate) {
-        updateData.paidDate = new Date().toISOString();
+      if (newStatus === 'paid') {
+        updateData.amountPaid = initialInvoice.total;
+        if (!initialInvoice.paidDate) updateData.paidDate = new Date().toISOString();
       }
       
       await updateDoc(invoiceRef, updateData);
       
-      Alert.alert('Success', `Invoice marked as ${newStatus}`);
-      navigation.goBack();
+      if (newStatus === 'paid') {
+        Alert.alert('Invoice Paid', 'Create a receipt for your customer?', [
+          { text: 'Later', onPress: () => navigation.goBack() },
+          { text: 'Create Receipt', onPress: () => handleCreateReceipt() },
+        ]);
+      } else {
+        Alert.alert('Success', `Invoice marked as ${newStatus}`);
+        navigation.goBack();
+      }
     } catch (error) {
       console.error('Error updating status:', error);
       Alert.alert('Error', 'Failed to update invoice status');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  // Record additional confirmed customer payment, never a negative balance.
+  const handleRecordPayment = async () => {
+    if (isUpdating) return;
+    const amount = Number(paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert('Invalid Payment', 'Enter the amount actually received.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) {
+      Alert.alert('Invalid Date', 'Enter the payment date as YYYY-MM-DD.');
+      return;
+    }
+    try {
+      setIsUpdating(true);
+      const invoiceRef = doc(db, 'invoices', initialInvoice.id);
+      const fullyPaid = await runTransaction(db, async transaction => {
+        const snap = await transaction.get(invoiceRef);
+        if (!snap.exists()) throw new Error('Invoice no longer exists');
+        const current = snap.data() as Invoice;
+        if (current.documentType === 'receipt') throw new Error('Cannot add a payment to a receipt');
+        const previous = Number(current.amountPaid || 0);
+        const remaining = Math.max(0, Number(current.total) - previous);
+        if (amount > remaining + 0.005) throw new Error('Payment exceeds the remaining balance');
+        const nextPaid = Math.min(Number(current.total), previous + amount);
+        const full = nextPaid >= Number(current.total) - 0.005;
+        transaction.update(invoiceRef, {
+          amountPaid: nextPaid,
+          payments: [...(current.payments || []), { amount, date: paymentDate, method: paymentMethod.trim() }],
+          paidDate: paymentDate,
+          paymentMethod: paymentMethod.trim(),
+          status: full ? 'paid' : 'partial',
+          updatedAt: new Date().toISOString(),
+        });
+        return full;
+      });
+      if (fullyPaid) {
+        Alert.alert('Paid in Full', 'Create a receipt for this paid invoice?', [
+          { text: 'Later', onPress: () => navigation.goBack() },
+          { text: 'Create Receipt', onPress: () => handleCreateReceipt() },
+        ]);
+      } else {
+        Alert.alert('Payment Saved', 'The remaining balance is still due.', [
+          { text: 'OK', onPress: () => navigation.goBack() },
+        ]);
+      }
+    } catch (error) {
+      Alert.alert('Payment Not Saved', (error as Error).message);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleCreateReceipt = async () => {
+    if (isUpdating) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) {
+      Alert.alert('Invalid Date', 'Enter the payment date as YYYY-MM-DD.');
+      return;
+    }
+    try {
+      setIsUpdating(true);
+      const originalRef = doc(db, 'invoices', initialInvoice.id);
+      const receiptRef = doc(db, 'invoices', 'receipt-' + initialInvoice.id);
+      await runTransaction(db, async transaction => {
+        const originalSnap = await transaction.get(originalRef);
+        const receiptSnap = await transaction.get(receiptRef);
+        if (!originalSnap.exists()) throw new Error('Invoice no longer exists');
+        if (receiptSnap.exists()) throw new Error('A receipt already exists for this invoice');
+        const original = originalSnap.data() as Invoice;
+        if (original.documentType === 'receipt') throw new Error('This document is already a receipt');
+        if (original.status !== 'paid') throw new Error('A receipt requires a fully paid invoice');
+        const receipt: any = {
+        ...original,
+        documentType: 'receipt',
+        sourceInvoiceId: initialInvoice.id,
+        paymentDate,
+        paidDate: paymentDate,
+        paymentMethod: paymentMethod.trim(),
+        amountPaid: original.total,
+        status: 'paid',
+        createdAt: new Date().toISOString(),
+        createdBy: user?.uid || original.createdBy,
+        invoiceNumber: 'RCPT-' + original.invoiceNumber,
+      };
+      delete receipt.id;
+      delete receipt.renderedHtml;
+      receipt.renderedHtml = buildConcretePumpInvoiceHtml(receipt, receipt.issuerName, receipt.issuerEmail);
+        transaction.set(receiptRef, receipt);
+      });
+      // The invoice remains a separate historical bill; the receipt is saved once.
+      Alert.alert('Receipt Created', 'The paid receipt was saved separately. The original invoice is preserved.');
+      navigation.goBack();
+    } catch (error) {
+      console.error('Error creating receipt:', error);
+      Alert.alert('Error', 'Could not create receipt. ' + (error as Error).message);
     } finally {
       setIsUpdating(false);
     }
@@ -224,7 +343,7 @@ export default function InvoiceDetailScreen() {
           );
 
     const { uri } = await Print.printToFileAsync({ html: htmlContent });
-    return nameExportedPdf(uri, `Invoice-${invoiceForRender.invoiceNumber || 'Draft'}`);
+    return nameExportedPdf(uri, `${isReceipt ? 'Receipt' : 'Invoice'}-${invoiceForRender.invoiceNumber || 'Draft'}`);
   };
 
   const handleViewPDF = async () => {
@@ -265,7 +384,7 @@ export default function InvoiceDetailScreen() {
         colors={gradients.primary}
         style={styles.header}
       >
-        <Text style={styles.headerTitle}>🧾 {initialInvoice.invoiceNumber}</Text>
+        <Text style={styles.headerTitle}>🧾 {isReceipt ? 'Receipt' : 'Invoice'} {initialInvoice.invoiceNumber}</Text>
         <Chip 
           mode="flat" 
           style={[styles.statusChip, { backgroundColor: getStatusColor(initialInvoice.status) + '30' }]}
@@ -280,7 +399,7 @@ export default function InvoiceDetailScreen() {
           <>
             <Text variant="titleMedium" style={styles.previewTitle}>Stored Invoice Copy</Text>
             <Text style={styles.previewSubtitle}>
-              This is the saved invoice layout used for the client copy.
+              This is the saved {isReceipt ? 'receipt' : 'invoice'} layout used for the client copy.
             </Text>
             <InvoicePaperPreview
               invoice={initialInvoice}
@@ -365,20 +484,22 @@ export default function InvoiceDetailScreen() {
 
             {isEditMode ? (
               <TextInput
-                label="Due Date (YYYY-MM-DD)"
-                value={dueDate}
-                onChangeText={setDueDate}
+                label={isReceipt ? 'Paid On (YYYY-MM-DD)' : 'Due Date (YYYY-MM-DD)'}
+                value={isReceipt ? paymentDate : dueDate}
+                onChangeText={isReceipt ? setPaymentDate : setDueDate}
                 mode="outlined"
                 style={styles.input}
               />
             ) : (
               <View style={styles.row}>
-                <Text style={styles.label}>Due:</Text>
-                <Text style={styles.value}>{format(new Date(dueDate), 'MMM d, yyyy')}</Text>
+                <Text style={styles.label}>{isReceipt ? 'Paid On:' : 'Due:'}</Text>
+                <Text style={styles.value}>{format(new Date(isReceipt ? paymentDate : dueDate), 'MMM d, yyyy')}</Text>
               </View>
             )}
 
-            {isEditMode ? (
+            {isReceipt && isEditMode && <TextInput label="Payment Method" value={paymentMethod}
+              onChangeText={setPaymentMethod} mode="outlined" style={styles.input} />}
+            {isEditMode && !isReceipt ? (
               <TextInput
                 label="Terms"
                 value={terms}
@@ -388,7 +509,7 @@ export default function InvoiceDetailScreen() {
                 multiline
               />
             ) : (
-              terms && (
+              !isReceipt && terms && (
                 <View style={styles.row}>
                   <Text style={styles.label}>Terms:</Text>
                   <Text style={styles.value}>{terms}</Text>
@@ -488,7 +609,7 @@ export default function InvoiceDetailScreen() {
         )}
 
         {/* Status Update */}
-        {!isEditMode && (
+        {!isEditMode && !isReceipt && (
           <Card style={styles.card}>
             <Card.Content>
               <Text variant="titleMedium" style={styles.sectionTitle}>Update Status</Text>
@@ -567,6 +688,25 @@ export default function InvoiceDetailScreen() {
                 </Button>
               )}
 
+              {!isReceipt && initialInvoice.status !== 'paid' && <>
+                <Text variant="titleSmall">Record a customer payment</Text>
+                <Text>Balance due: {'$' + Math.max(0, Number(initialInvoice.total) - Number(initialInvoice.amountPaid || 0)).toFixed(2)}</Text>
+                <TextInput label="Payment received ($)" value={paymentAmount} onChangeText={setPaymentAmount}
+                  keyboardType="decimal-pad" mode="outlined" style={styles.input} />
+                <TextInput label="Paid On (YYYY-MM-DD)" value={paymentDate} onChangeText={setPaymentDate} mode="outlined" style={styles.input} />
+                <TextInput label="Payment Method (optional)" value={paymentMethod} onChangeText={setPaymentMethod} mode="outlined" style={styles.input} />
+                <Button mode="outlined" onPress={handleRecordPayment} loading={isUpdating} disabled={isUpdating}
+                  style={styles.button} icon="cash-check">Record Payment</Button>
+              </>}
+              {!isReceipt && Number(initialInvoice.amountPaid || 0) > 0 && <Text>
+                {'Paid: $' + Number(initialInvoice.amountPaid || 0).toFixed(2) + ' · Balance: $' + Math.max(0, Number(initialInvoice.total) - Number(initialInvoice.amountPaid || 0)).toFixed(2)}
+              </Text>}
+              {!isReceipt && initialInvoice.status === 'paid' && <>
+                <TextInput label="Paid On (YYYY-MM-DD)" value={paymentDate} onChangeText={setPaymentDate} mode="outlined" style={styles.input} />
+                <TextInput label="Payment Method (optional)" value={paymentMethod} onChangeText={setPaymentMethod} mode="outlined" style={styles.input} />
+                <Button mode="contained" onPress={handleCreateReceipt} loading={isUpdating} disabled={isUpdating}
+                  style={styles.button} icon="receipt">Create Paid Receipt</Button>
+              </>}
               <Button
                 mode="contained"
                 onPress={handleViewPDF}
@@ -584,10 +724,10 @@ export default function InvoiceDetailScreen() {
                 icon="send"
                 buttonColor={Colors.success}
               >
-                Send Invoice
+                Send {isReceipt ? 'Receipt' : 'Invoice'}
               </Button>
               <Text style={styles.previewSubtitle}>
-                After sending your invoice, select Sent above to update its status.
+                {!isReceipt && 'After sending your invoice, select Sent above to update its status.'}
               </Text>
             </>
           )}

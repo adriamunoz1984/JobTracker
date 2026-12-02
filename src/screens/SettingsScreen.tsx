@@ -154,6 +154,9 @@ export default function SettingsScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Group title="Business tools">
+        {isOwner && <SettingsRow icon="document-text-outline" label="Company billing profile"
+          detail="Name, email, phone and address on invoices" onPress={() => navigation.navigate('BillingProfile')} />}
+
         <SettingsRow icon="speedometer-outline" label="Dashboard" detail="Trends and performance" onPress={() => navigation.navigate('Dashboard')} />
         <SettingsRow icon="bar-chart-outline" label="Reports & analytics" detail="Summaries and PDF exports" onPress={() => navigation.navigate('Reports')} />
         <SettingsRow

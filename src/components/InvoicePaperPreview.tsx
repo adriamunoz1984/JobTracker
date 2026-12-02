@@ -24,18 +24,24 @@ export default function InvoicePaperPreview({
         <View style={styles.companyBlock}>
           <Text style={styles.company}>{issuerName}</Text>
           {!!issuerEmail && <Text style={styles.small}>{issuerEmail}</Text>}
+          {!!invoice.issuerPhone && <Text style={styles.small}>{invoice.issuerPhone}</Text>}
+          {!!invoice.issuerAddress && <Text style={styles.small}>{invoice.issuerAddress}</Text>}
         </View>
         <View style={styles.invoiceBlock}>
-          <Text style={styles.invoiceLabel}>INVOICE</Text>
+          <Text style={styles.invoiceLabel}>{invoice.documentType === 'receipt' ? 'RECEIPT — PAID' : 'INVOICE'}</Text>
           <Text style={styles.invoiceNumber}>{invoice.invoiceNumber}</Text>
         </View>
       </View>
 
       <InfoRow label="Customer" value={invoice.clientName} rightLabel="Date" rightValue={invoice.date} />
       {!!invoice.jobAddress?.trim() && <InfoRow label="Job Address" value={invoice.jobAddress} wide />}
-      {(!!invoice.clientPhone?.trim() || !!invoice.dueDate?.trim()) && (
-        <InfoRow label="Phone" value={invoice.clientPhone || ''} rightLabel="Due Date" rightValue={invoice.dueDate || ''} />
+      {(!!invoice.clientPhone?.trim() || !!invoice.dueDate?.trim() || invoice.documentType === 'receipt') && (
+        <InfoRow label="Phone" value={invoice.clientPhone || ''}
+          rightLabel={invoice.documentType === 'receipt' ? 'Paid On' : 'Due Date'}
+          rightValue={invoice.documentType === 'receipt' ? (invoice.paymentDate || invoice.paidDate?.slice(0, 10) || '') : (invoice.dueDate || '')} />
       )}
+      {invoice.documentType === 'receipt' && !!invoice.paymentMethod &&
+        <InfoRow label="Payment Method" value={invoice.paymentMethod} wide />}
       {!!invoice.clientAddress?.trim() && <InfoRow label="Billing Address" value={invoice.clientAddress} wide />}
 
       {!!(invoice.rmc?.trim() || invoice.dueTime?.trim() || invoice.arriveTime?.trim() ||
@@ -74,7 +80,7 @@ export default function InvoicePaperPreview({
         <Text style={[styles.cell, styles.money, styles.lastCell]}>Amount</Text>
       </View>
 
-      {(invoice.lineItems || []).map(item => (
+      {(invoice.lineItems || []).filter(item => Math.abs(Number(item.amount || 0)) > 0.004).map(item => (
         <View key={item.id} style={styles.tableRow}>
           <Text style={[styles.cell, styles.qty, styles.center]}>{item.quantity}</Text>
           <Text style={[styles.cell, styles.description]}>{item.description}</Text>
@@ -95,8 +101,8 @@ export default function InvoicePaperPreview({
           <TotalRow label="Subtotal" value={invoice.subtotal || 0} />
           {!!invoice.tax && <TotalRow label="Tax" value={invoice.tax} />}
           <View style={styles.grandRow}>
-            <Text style={styles.grand}>Total</Text>
-            <Text style={styles.grand}>{'$' + Number(invoice.total || 0).toFixed(2)}</Text>
+            <Text style={styles.grand}>{invoice.documentType === 'receipt' ? 'Total Paid' : 'Total Due'}</Text>
+            <Text style={styles.grand}>{'$' + Number(invoice.documentType === 'receipt' ? (invoice.amountPaid ?? invoice.total) : (invoice.total || 0)).toFixed(2)}</Text>
           </View>
         </View>
       </View>

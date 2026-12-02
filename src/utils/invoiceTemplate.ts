@@ -22,6 +22,8 @@ export const buildConcretePumpInvoiceHtml = (
 ): string => {
   const issuerName = invoice.issuerName || fallbackIssuerName;
   const issuerEmail = invoice.issuerEmail || fallbackIssuerEmail;
+  const isReceipt = invoice.documentType === 'receipt';
+  const paidDate = invoice.paymentDate || (invoice.paidDate ? invoice.paidDate.slice(0, 10) : '');
 
   const showJobNumber = (invoice.jobReferences || []).some(ref => hasValue(ref.jobNumber));
   const showPoNumber = (invoice.jobReferences || []).some(ref => hasValue(ref.poNumber));
@@ -41,7 +43,7 @@ export const buildConcretePumpInvoiceHtml = (
       '<tbody>' + jobReferenceRows + '</tbody></table>'
     : '';
 
-  const rows = (invoice.lineItems || []).map((item: InvoiceLineItem) =>
+  const rows = (invoice.lineItems || []).filter((item: InvoiceLineItem) => Math.abs(Number(item.amount || 0)) > 0.004).map((item: InvoiceLineItem) =>
     '<tr>' +
       '<td class="qty">' + esc(item.quantity) + '</td>' +
       '<td>' + esc(item.description) + '</td>' +
@@ -93,9 +95,12 @@ export const buildConcretePumpInvoiceHtml = (
     '</style></head><body>' +
     '<div class="sheet">' +
     '<div class="top">' +
-      '<div><div class="company">' + esc(issuerName) + '</div>' +
-      (hasValue(issuerEmail) ? '<div class="company-sub">' + esc(issuerEmail) + '</div>' : '') + '</div>' +
-      '<div class="invoice-box"><div class="invoice-label">Invoice</div>' +
+      '<div>' + (hasValue(invoice.issuerLogoUrl) && /^https:\/\//i.test(invoice.issuerLogoUrl!) ? '<img src="' + esc(invoice.issuerLogoUrl) + '" alt="Company logo" style="max-height:65px;max-width:150px;object-fit:contain;display:block;margin-bottom:6px;" />' : '') +
+      '<div class="company">' + esc(issuerName) + '</div>' +
+      (hasValue(issuerEmail) ? '<div class="company-sub">' + esc(issuerEmail) + '</div>' : '') +
+      (hasValue(invoice.issuerPhone) ? '<div class="company-sub">' + esc(invoice.issuerPhone) + '</div>' : '') +
+      (hasValue(invoice.issuerAddress) ? '<div class="company-sub">' + esc(invoice.issuerAddress) + '</div>' : '') + '</div>' +
+      '<div class="invoice-box"><div class="invoice-label">' + (isReceipt ? 'RECEIPT - PAID' : 'Invoice') + '</div>' +
       (hasValue(invoice.invoiceNumber) ? '<div class="invoice-number">' + esc(invoice.invoiceNumber) + '</div>' : '') + '</div>' +
     '</div>' +
     '<table class="info">' +
@@ -104,7 +109,7 @@ export const buildConcretePumpInvoiceHtml = (
         ['Date', invoice.date],
         ['Job Address', invoice.jobAddress],
         ['Phone', invoice.clientPhone],
-        ['Due Date', invoice.dueDate],
+        ...(isReceipt ? [['Paid On', paidDate], ['Payment Method', invoice.paymentMethod]] as Array<[string, unknown]> : [['Due Date', invoice.dueDate]] as Array<[string, unknown]>),
         ['Billing Address', invoice.clientAddress],
       ]) +
     '</table>' +
@@ -134,7 +139,7 @@ export const buildConcretePumpInvoiceHtml = (
       '<div class="total-box">' +
         '<div class="total-row"><span>Subtotal</span><strong>$' + Number(invoice.subtotal || 0).toFixed(2) + '</strong></div>' +
         (invoice.tax ? '<div class="total-row"><span>Tax</span><strong>$' + Number(invoice.tax).toFixed(2) + '</strong></div>' : '') +
-        '<div class="total-row grand"><span>Total</span><span>$' + Number(invoice.total || 0).toFixed(2) + '</span></div>' +
+        '<div class="total-row grand"><span>' + (isReceipt ? 'Total Paid' : 'Total Due') + '</span><span>$' + Number(isReceipt ? (invoice.amountPaid ?? invoice.total) : (invoice.total || 0)).toFixed(2) + '</span></div>' +
       '</div>' +
     '</div>' +
     '<div class="signature">Authorized Signature <span class="signature-line"></span>' +

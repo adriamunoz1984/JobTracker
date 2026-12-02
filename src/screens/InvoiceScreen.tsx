@@ -7,6 +7,7 @@ import {
   Text,
   Button,
   TextInput,
+  SegmentedButtons,
   Divider,
   IconButton,
 } from 'react-native-paper';
@@ -50,6 +51,12 @@ export default function InvoiceScreen() {
   const [finishTime, setFinishTime] = useState('');
   const [issueDate, setIssueDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [dueDate, setDueDate] = useState(format(addDays(new Date(), 30), 'yyyy-MM-dd'));
+  const [documentType, setDocumentType] = useState<'invoice' | 'receipt'>('invoice');
+  const [paymentDate, setPaymentDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [discountType, setDiscountType] = useState<'dollar' | 'percent'>('dollar');
+  const [discountValue, setDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('Courtesy discount');
   const [terms, setTerms] = useState('Net 30');
   const [notes, setNotes] = useState('');
   const [taxRate, setTaxRate] = useState('0');
@@ -156,34 +163,24 @@ export default function InvoiceScreen() {
       }
     });
 
-    if (jobs.length === 1) {
-      [
-        'Relocation',
-        'Operator O.T. Hours',
-      ].forEach((description, index) => {
-        items.push({
-          id: 'template-' + index,
-          description,
-          quantity: 0,
-          rate: 0,
-          amount: 0,
-        });
-      });
-
-      items.push({
-        id: 'total-yards',
-        description: 'Total Yards',
-        quantity: Number(firstJob.yards || 0),
-        rate: 0,
-        amount: 0,
-      });
-    }
-
     setLineItems(items);
   }, [jobs]);
 
-  const calculateSubtotal = () =>
-    lineItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const chargeSubtotal = () => lineItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const calculateDiscount = () => {
+    const base = Math.max(0, chargeSubtotal());
+    const value = Math.max(0, Number(discountValue) || 0);
+    return Math.round(Math.min(base, discountType === 'percent' ? base * Math.min(value, 100) / 100 : value) * 100) / 100;
+  };
+  const calculateSubtotal = () => Math.max(0, chargeSubtotal() - calculateDiscount());
+  const getDocumentLineItems = (): InvoiceLineItem[] => {
+    const discount = calculateDiscount();
+    const charged = lineItems.filter(item => Math.abs(Number(item.amount || 0)) > 0.004);
+    return discount > 0 ? [...charged, {
+      id: 'discount-' + Date.now(), description: discountReason.trim() || 'Discount',
+      quantity: 1, rate: -discount, amount: -discount,
+    }] : charged;
+  };
 
   const calculateTax = () => {
     const rate = parseFloat(taxRate) || 0;
@@ -291,7 +288,7 @@ export default function InvoiceScreen() {
       );
 
     const { uri } = await Print.printToFileAsync({ html: htmlContent });
-    return nameExportedPdf(uri, `Invoice-${invoice.invoiceNumber || 'Draft'}`);
+    return nameExportedPdf(uri, `${invoice.documentType === 'receipt' ? 'Receipt' : 'Invoice'}-${invoice.invoiceNumber || 'Draft'}`);
   };
 
   const handleGenerateInvoice = async () => {
@@ -302,7 +299,26 @@ export default function InvoiceScreen() {
 
     try {
       setIsGenerating(true);
-      const invoiceNumber = await generateInvoiceNumber();
+      if (documentType === 'receipt' && !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) {
+        Alert.alert('Invalid Date', 'Enter the payment date as YYYY-MM-DD.');
+        return;
+      }
+      if (calculateTotal() <= 0) {
+        Alert.alert('No Charges', 'Add at least one billable charge before creating a document.');
+        return;
+      }
+      const counterNumber = await generateInvoiceNumber();
+      const invoiceNumber = documentType === 'receipt' ? counterNumber.replace(/^INV-/, 'RCPT-') : counterNumber;
+      // The issuing business is the owner, not the employee operating the pump.
+      const issuerUid = jobs[0]?.jobType === 'personal' ? user!.uid : (jobs[0]?.ownerId || user?.ownerId || user!.uid);
+      // Billing identity is a dedicated owner-controlled document, readable by active staff.
+      const billingDoc = await getDoc(doc(db, 'users', issuerUid, 'billingProfile', 'data'));
+      const billing: Record<string, any> = billingDoc.exists() ? billingDoc.data() : {};
+      const issuerName = billing.name || (issuerUid === user!.uid ? user?.businessName : '') || 'Concrete Pumping';
+      const issuerEmail = billing.email || '';
+      const issuerPhone = billing.phone || '';
+      const issuerAddress = billing.address || '';
+      const issuerLogoUrl = billing.logoUrl || '';
 
       const jobReferences = jobs
         .filter(job => job.jobNumber || job.poNumber)
@@ -318,16 +334,21 @@ export default function InvoiceScreen() {
         invoiceNumber,
         date: issueDate,
         dueDate,
+        documentType,
+        ...(documentType === 'receipt' ? { paymentDate, paymentMethod: paymentMethod.trim(), amountPaid: calculateTotal(), paidDate: paymentDate } : {}),
         clientName,
         jobIds: jobs.map(j => j.id),
-        lineItems,
+        lineItems: getDocumentLineItems(),
         subtotal: calculateSubtotal(),
         total: calculateTotal(),
-        status: 'draft',
+        status: documentType === 'receipt' ? 'paid' : 'draft',
         createdBy: user!.uid,
         createdAt: new Date().toISOString(),
-        issuerName: user?.displayName || 'Concrete Pumping',
-        issuerEmail: user?.email || '',
+        issuerName,
+        issuerEmail,
+        issuerPhone,
+        issuerAddress,
+        issuerLogoUrl,
         jobAddress,
         rmc,
         dueTime,
@@ -344,7 +365,7 @@ export default function InvoiceScreen() {
       if (clientAddress.trim()) invoice.clientAddress = clientAddress.trim();
       if (clientPhone.trim()) invoice.clientPhone = clientPhone.trim();
       if (notes.trim()) invoice.notes = notes.trim();
-      if (terms.trim()) invoice.terms = terms.trim();
+      if (documentType === 'invoice' && terms.trim()) invoice.terms = terms.trim();
 
       const taxValue = calculateTax();
       if (taxValue > 0) {
@@ -364,8 +385,8 @@ export default function InvoiceScreen() {
       const pdfUri = await generatePDF({ ...invoice, id: docRef.id });
 
       Alert.alert(
-        'Invoice Created',
-        'Invoice ' + invoiceNumber + ' has been saved as a draft. Share it now? After sending, mark it Sent from invoice details.',
+        documentType === 'receipt' ? 'Receipt Created' : 'Invoice Created',
+        (documentType === 'receipt' ? 'Paid receipt ' : 'Invoice ') + invoiceNumber + (documentType === 'receipt' ? ' has been saved. Share it now?' : ' has been saved as a draft. Share it now? After sending, mark it Sent from invoice details.'),
         [
           {
             text: 'Later',
@@ -378,7 +399,7 @@ export default function InvoiceScreen() {
               if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync(pdfUri, {
                   mimeType: 'application/pdf',
-                  dialogTitle: 'Invoice ' + invoiceNumber,
+                  dialogTitle: (documentType === 'receipt' ? 'Receipt ' : 'Invoice ') + invoiceNumber,
                   UTI: 'com.adobe.pdf',
                 });
 
@@ -405,7 +426,9 @@ export default function InvoiceScreen() {
     >
       <ScrollView keyboardShouldPersistTaps="handled">
         <View style={styles.content}>
-          <Text variant="headlineMedium" style={styles.title}>Create Pump Invoice</Text>
+          <Text variant="headlineMedium" style={styles.title}>Create {documentType === 'receipt' ? 'Receipt' : 'Pump Invoice'}</Text>
+          <SegmentedButtons value={documentType} onValueChange={v => setDocumentType(v as 'invoice' | 'receipt')}
+            buttons={[{value:'invoice',label:'Invoice'}, {value:'receipt',label:'Receipt'}]} />
           <Text style={styles.subtitle}>
             Default concrete-pumping template based on the familiar paper invoice layout.
           </Text>
@@ -481,24 +504,26 @@ export default function InvoiceScreen() {
 
           <Card style={styles.card}>
             <Card.Content>
-              <Text variant="titleMedium" style={styles.sectionTitle}>Invoice & Job Times</Text>
+              <Text variant="titleMedium" style={styles.sectionTitle}>{documentType === 'receipt' ? 'Receipt & Job Times' : 'Invoice & Job Times'}</Text>
               <Divider style={styles.divider} />
               <View style={styles.row}>
                 <TextInput
-                  label="Invoice Date"
+                  label={documentType === 'receipt' ? 'Job / Document Date' : 'Invoice Date'}
                   value={issueDate}
                   onChangeText={setIssueDate}
                   mode="outlined"
                   style={[styles.input, styles.halfInput]}
                 />
                 <TextInput
-                  label="Due Date"
-                  value={dueDate}
-                  onChangeText={setDueDate}
+                  label={documentType === 'receipt' ? 'Paid On (YYYY-MM-DD)' : 'Due Date'}
+                  value={documentType === 'receipt' ? paymentDate : dueDate}
+                  onChangeText={documentType === 'receipt' ? setPaymentDate : setDueDate}
                   mode="outlined"
                   style={[styles.input, styles.halfInput]}
                 />
               </View>
+              {documentType === 'receipt' && <TextInput label="Payment Method (optional)" value={paymentMethod}
+                onChangeText={setPaymentMethod} mode="outlined" style={styles.input} />}
               <TextInput
                 label="RMC"
                 value={rmc}
@@ -579,13 +604,21 @@ export default function InvoiceScreen() {
             <Card.Content>
               <Text variant="titleMedium" style={styles.sectionTitle}>Terms & Notes</Text>
               <Divider style={styles.divider} />
-              <TextInput
+              {documentType === 'invoice' && <TextInput
                 label="Payment Terms"
                 value={terms}
                 onChangeText={setTerms}
                 mode="outlined"
                 style={styles.input}
-              />
+              />}
+              <Text variant="titleSmall">Discount (optional)</Text>
+              <SegmentedButtons value={discountType} onValueChange={v => setDiscountType(v as 'dollar' | 'percent')}
+                buttons={[{ value: 'dollar', label: '$ Amount' }, { value: 'percent', label: '% Percent' }]} />
+              <TextInput label={discountType === 'percent' ? 'Discount (%)' : 'Discount ($)'}
+                value={discountValue} onChangeText={setDiscountValue} keyboardType="decimal-pad"
+                mode="outlined" style={styles.input} />
+              {calculateDiscount() > 0 && <TextInput label="Discount reason" value={discountReason}
+                onChangeText={setDiscountReason} mode="outlined" style={styles.input} />}
               <TextInput
                 label="Tax Rate (%)"
                 value={taxRate}
@@ -612,6 +645,10 @@ export default function InvoiceScreen() {
                 <Text style={styles.totalLabel}>Subtotal</Text>
                 <Text style={styles.totalValue}>{'$' + calculateSubtotal().toFixed(2)}</Text>
               </View>
+              {calculateDiscount() > 0 && <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Discount</Text>
+                <Text style={styles.totalValue}>-${calculateDiscount().toFixed(2)}</Text>
+              </View>}
               {parseFloat(taxRate) > 0 && (
                 <View style={styles.totalRow}>
                   <Text style={styles.totalLabel}>Tax ({taxRate}%)</Text>
@@ -635,7 +672,7 @@ export default function InvoiceScreen() {
               style={styles.generateButton}
               icon="file-document"
             >
-              Generate Invoice
+              Generate {documentType === 'receipt' ? 'Receipt' : 'Invoice'}
             </Button>
             <Button
               mode="outlined"

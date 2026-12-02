@@ -124,6 +124,26 @@ service cloud.firestore {
         || (signedIn() && activeEmployee(ownerUid, request.auth.uid));
     }
 
+    // Only the billing company owner can change issuer details.
+    // Active employees may read them to issue company-branded invoices.
+    match /users/{ownerUid}/billingProfile/{profileId} {
+      allow read: if profileId == 'data' && (
+        isSelf(ownerUid)
+        || (signedIn() && activeEmployee(ownerUid, request.auth.uid))
+      );
+      allow create, update: if profileId == 'data' && isSelf(ownerUid)
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'phone', 'address', 'logoUrl', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.phone is string
+        && request.resource.data.address is string
+        && request.resource.data.logoUrl is string
+        && request.resource.data.updatedAt is string;
+      allow delete: if isSelf(ownerUid);
+    }
+
     // Per-user invoice counter. This replaces the old shared global counter.
     match /users/{uid}/invoiceCounters/{year} {
       allow read, create, update: if isSelf(uid);
